@@ -1,0 +1,6 @@
+Flask
+retina-face
+opencv-python
+numpy
+scikit-learn
+joblib

@@ -1,0 +1,648 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Face Recognition App</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    .dropzone {
+      border: 2px dashed #cbd5e0;
+      padding: 20px;
+      text-align: center;
+      cursor: pointer;
+      transition: background-color 0.3s ease;
+    }
+    .dropzone.dragover {
+      background-color: #edf2f7;
+    }
+    .preview-img {
+      height: 100px;
+      width: 100%;
+      object-fit: cover;
+      border-radius: 4px;
+      border: 1px solid #e2e8f0;
+    }
+    .preview-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(100px, 1fr));
+        gap: 10px;
+        margin-top: 10px;
+    }
+    .preview-thumb {
+        width: 100%;
+        height: 100px;
+        object-fit: cover;
+        border-radius: 4px;
+        border: 1px solid #e2e8f0;
+    }
+    .hidden {
+        display: none;
+    }
+    /* New styles */
+    .trained-person-img {
+        width: 100%;
+        height: 100%;
+        object-fit: contain;
+        border-radius: 4px;
+    }
+    .trained-img-container {
+        height: 120px;
+        width: 100%;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background-color: #f3f4f6;
+        border-radius: 4px;
+        overflow: hidden;
+        border: 1px solid #e2e8f0;
+    }
+    .predict-preview-container {
+        height: 400px;  /* Increased height for better visibility */
+        width: 100%;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background-color: #f3f4f6;
+        border-radius: 4px;
+        overflow: hidden;
+        border: 1px solid #e2e8f0;
+        position: relative;  /* Added for proper canvas positioning */
+    }
+
+    #predict-preview {
+        max-height: 100%;
+        max-width: 100%;
+        object-fit: contain;
+    }
+    #detect-preview {
+        max-height: 100%;
+        max-width: 100%;
+        object-fit: contain;  /* Maintain aspect ratio while fitting */
+        display: block;  /* Remove extra space below image */
+    }
+
+    #detect-canvas {
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 100%;
+        height: 100%;
+        pointer-events: none;
+    }
+    .face-box {
+        position: absolute;
+        border: 2px solid;
+        border-radius: 3px;
+        padding: 2px;
+        font-size: 12px;
+        font-weight: bold;
+    }
+  </style>
+</head>
+<body class="bg-gray-100 font-sans">
+
+  <div class="max-w-xl mx-auto mt-10 bg-white p-6 rounded-xl shadow-lg space-y-6">
+    <div class="flex items-center justify-center gap-2">
+        <img src="static/images/FaceScanIcon.jpg" alt="App Logo" class="h-8 w-8 rounded-md object-cover">
+        <h1 class="text-2xl font-bold">Face Recognition App</h1>
+    </div>
+    <!-- Upload Form -->
+    <section>
+      <h2 class="text-lg font-semibold mb-2">1. Upload and Label</h2>
+      <form id="upload-form" method="post" enctype="multipart/form-data" class="space-y-2">
+        <div id="upload-dropzone" class="dropzone">
+          Drag and drop one or more images here or click to select
+          <input type="file" name="image" id="upload-image" accept="image/*" class="hidden" multiple required />
+        </div>
+        <div id="upload-previews" class="grid grid-cols-3 gap-2 mt-2"></div>
+        <input type="text" name="label" id="upload-label" placeholder="Person's name" required class="w-full border rounded p-2" />
+        <button type="submit" class="bg-blue-600 text-white px-4 py-2 rounded hover:bg-blue-700">Upload</button>
+        <p id="upload-result" class="text-sm mt-2"></p>
+      </form>
+    </section>
+
+    <!-- Train Model Section -->
+    <section>
+    <h2 class="text-lg font-semibold mb-2">2. Train the Model</h2>
+    <div class="flex items-center gap-2 mb-2">
+        <button id="toggle-trained-btn" class="bg-gray-600 text-white px-4 py-2 rounded hover:bg-gray-700">
+        Show Trained People
+        </button>
+        <span id="trained-count" class="text-sm text-gray-500"></span>
+    </div>
+    <div id="trained-list" class="space-y-4 hidden"></div>
+    <p class="text-sm text-gray-600 mb-2">
+        Upload labeled images for at least <strong>two different people</strong> before training.
+    </p>
+    <form id="train-form" method="post">
+        <button type="submit" class="bg-green-600 text-white px-4 py-2 rounded hover:bg-green-700">Train Model</button>
+        <p id="train-result" class="text-sm mt-2"></p>
+    </form>
+    </section>
+
+    <!-- Prediction Form -->
+    <section>
+      <h2 class="text-lg font-semibold mb-2">3. Test Prediction</h2>
+      <form id="predict-form" enctype="multipart/form-data" class="space-y-2">
+        <div id="predict-dropzone" class="dropzone">
+          Drag and drop a test image here or click to select
+          <input type="file" name="image" id="predict-image" accept="image/*" class="hidden" required />
+        </div>
+        <div class="predict-preview-container">
+            <img id="predict-preview" class="hidden" />
+        </div>
+        <button type="submit" class="bg-purple-600 text-white px-4 py-2 rounded hover:bg-purple-700">Predict</button>
+      </form>
+      <div id="result" class="mt-4 text-lg font-medium text-gray-800"></div>
+    </section>
+      <!-- Multi-Face Detection Form -->
+    <section>
+    <h2 class="text-lg font-semibold mb-2">4. Detect Multiple Faces</h2>
+    <form id="detect-form" enctype="multipart/form-data" class="space-y-2">
+        <div id="detect-dropzone" class="dropzone">
+        Drag and drop a group photo here or click to select
+        <input type="file" name="image" id="detect-image" accept="image/*" class="hidden" required />
+        </div>
+        <div class="predict-preview-container relative">
+        <img id="detect-preview" class="hidden w-full" />
+        <canvas id="detect-canvas" class="absolute top-0 left-0 w-full h-full hidden"></canvas>
+        </div>
+        <button type="submit" class="bg-indigo-600 text-white px-4 py-2 rounded hover:bg-indigo-700">
+        Detect Faces
+        </button>
+    </form>
+    <div id="detect-result" class="mt-4 space-y-3"></div>
+    </section>
+  </div>
+<script>
+    // Setup dropzones
+    function setupDropzone(dropzoneId, inputId, previewContainerId) {
+        const dropzone = document.getElementById(dropzoneId);
+        const fileInput = document.getElementById(inputId);
+        const previewContainer = document.getElementById(previewContainerId);
+
+        function showPreviews(files) {
+            // Clear previous previews
+            if (previewContainerId === 'predict-preview') {
+                const previewImg = document.getElementById('predict-preview');
+                previewImg.src = '';
+                previewImg.classList.add('hidden');
+            } else if (previewContainerId === 'detect-preview') {
+                const previewImg = document.getElementById('detect-preview');
+                const canvas = document.getElementById('detect-canvas');
+                previewImg.src = '';
+                previewImg.classList.add('hidden');
+                canvas.classList.add('hidden');
+            } else {
+                previewContainer.innerHTML = '';
+            }
+            
+            // For predict dropzone (single image)
+            if (previewContainerId === 'predict-preview') {
+                const file = files[0];
+                if (!file.type.startsWith('image/')) return;
+                
+                const previewImg = document.getElementById('predict-preview');
+                previewImg.src = URL.createObjectURL(file);
+                previewImg.classList.remove('hidden');
+            } 
+            // For detect dropzone (single image)
+            else if (previewContainerId === 'detect-preview') {
+                const file = files[0];
+                if (!file.type.startsWith('image/')) return;
+                
+                const previewImg = document.getElementById('detect-preview');
+                previewImg.onload = function() {
+                    // Make sure canvas is properly sized when image loads
+                    const canvas = document.getElementById('detect-canvas');
+                    canvas.width = previewImg.naturalWidth;
+                    canvas.height = previewImg.naturalHeight;
+                };
+                previewImg.src = URL.createObjectURL(file);
+                previewImg.classList.remove('hidden');
+            }
+            // For upload dropzone (multiple images)
+            else {
+                Array.from(files).forEach(file => {
+                    if (!file.type.startsWith('image/')) return;
+                    
+                    const previewWrapper = document.createElement('div');
+                    previewWrapper.className = 'relative';
+                    
+                    const previewImg = document.createElement('img');
+                    previewImg.className = 'preview-img';
+                    
+                    const reader = new FileReader();
+                    reader.onload = function(e) {
+                        previewImg.src = e.target.result;
+                        previewWrapper.appendChild(previewImg);
+                        previewContainer.appendChild(previewWrapper);
+                    };
+                    reader.readAsDataURL(file);
+                });
+            }
+        }
+
+        dropzone.addEventListener('click', () => fileInput.click());
+
+        dropzone.addEventListener('dragover', e => {
+            e.preventDefault();
+            dropzone.classList.add('dragover');
+        });
+
+        dropzone.addEventListener('dragleave', () => {
+            dropzone.classList.remove('dragover');
+        });
+
+        dropzone.addEventListener('drop', e => {
+            e.preventDefault();
+            dropzone.classList.remove('dragover');
+            fileInput.files = e.dataTransfer.files;
+            if (fileInput.files.length) showPreviews(fileInput.files);
+        });
+
+        fileInput.addEventListener('change', () => {
+            if (fileInput.files.length) showPreviews(fileInput.files);
+        });
+    }
+
+    // Initialize dropzones
+    setupDropzone('upload-dropzone', 'upload-image', 'upload-previews');
+    setupDropzone('predict-dropzone', 'predict-image', 'predict-preview');
+
+    // Upload form handler
+    document.getElementById('upload-form').onsubmit = async function(e) {
+      e.preventDefault();
+      const formData = new FormData(this);
+      const files = document.getElementById('upload-image').files;
+      const label = document.getElementById('upload-label').value;
+      
+      if (!files.length || !label) {
+        document.getElementById('upload-result').textContent = 'Please select files and enter a label';
+        return;
+      }
+
+      document.getElementById('upload-result').textContent = '⏳ Uploading...';
+
+      // Add all files to FormData
+      Array.from(files).forEach(file => {
+        formData.append('images', file);
+      });
+      formData.set('label', label);
+
+      try {
+        const res = await fetch('/upload', {
+          method: 'POST',
+          body: formData
+        });
+
+        const text = await res.text();
+        document.getElementById('upload-result').textContent = res.ok ? `✅ ${text}` : `❌ ${text}`;
+        
+        if (res.ok) {
+          this.reset();
+          document.getElementById('upload-previews').innerHTML = '';
+        }
+      } catch (err) {
+        document.getElementById('upload-result').textContent = `❌ Error: ${err.message}`;
+      }
+    };
+
+    // Train form handler
+    document.getElementById('train-form').onsubmit = async function(e) {
+      e.preventDefault();
+      const trainResult = document.getElementById('train-result');
+      trainResult.innerHTML = '<div class="animate-pulse">⏳ Training model...</div>';
+      
+      try {
+        const res = await fetch('/train', { method: 'POST' });
+        const text = await res.text();
+        
+        if (res.ok) {
+          // Get training metrics
+          const metricsRes = await fetch('/training_metrics');
+          if (metricsRes.ok) {
+            const metrics = await metricsRes.json();
+            
+            let metricsHTML = `
+              <div class="mb-4">
+                <div class="text-green-600">✅ ${text}</div>
+                <div class="mt-2 grid grid-cols-2 gap-2">
+                  <div class="p-2 bg-gray-50 rounded">
+                    <div class="text-sm text-gray-500">Training Accuracy</div>
+                    <div class="font-bold">${(metrics.train_accuracy * 100).toFixed(1)}%</div>
+                  </div>
+                  <div class="p-2 bg-gray-50 rounded">
+                    <div class="text-sm text-gray-500">Validation Accuracy</div>
+                    <div class="font-bold">${(metrics.val_accuracy * 100).toFixed(1)}%</div>
+                  </div>
+                </div>
+                <div class="mt-2 p-2 bg-gray-50 rounded">
+                  <div class="text-sm text-gray-500">Class Distribution</div>
+                  <img src="data:image/png;base64,${metrics.class_distribution_plot}" class="w-full mt-1" />
+                </div>
+              </div>
+            `;
+            
+            trainResult.innerHTML = metricsHTML;
+          } else {
+            trainResult.textContent = `✅ ${text}`;
+          }
+        } else {
+          trainResult.textContent = `❌ ${text}`;
+        }
+      } catch (err) {
+        trainResult.innerHTML = `
+          <div class="text-red-500">❌ Error: ${err.message}</div>
+          <button onclick="location.reload()" class="mt-2 bg-gray-700 text-white px-3 py-1 rounded hover:bg-gray-800">
+            Try Again
+          </button>
+        `;
+      }
+    };
+
+    // Predict
+    document.getElementById('predict-form').onsubmit = async function(e) {
+        e.preventDefault();
+        const result = document.getElementById('result');
+        const fileInput = document.getElementById('predict-image');
+        const previewImg = document.getElementById('predict-preview');
+        const file = fileInput.files[0];
+        
+        if (!file) {
+            result.innerHTML = '<div class="text-red-500">❌ Please select an image first</div>';
+            return;
+        }
+
+        result.innerHTML = '<div class="animate-pulse">⏳ Processing image and predicting...</div>';
+        
+        const formData = new FormData();
+        formData.append('image', file);
+
+        try {
+            const res = await fetch('/predict', { 
+                method: 'POST', 
+                body: formData 
+            });
+            
+            const data = await res.json();
+            
+            if (!res.ok) {
+                result.innerHTML = `
+                    <div class="text-red-500">
+                        ❌ ${data.error || 'Prediction failed'}
+                    </div>
+                    <button onclick="location.reload()" class="mt-4 bg-gray-700 text-white px-4 py-2 rounded hover:bg-gray-800">
+                        Try Again
+                    </button>
+                `;
+                return;
+            }
+
+            if (data.status === 'success') {
+                if (data.confidence < 0.5) {
+                    result.innerHTML = `
+                        <div class="space-y-2">
+                            <div class="text-red-500">
+                                ❌ Could not confidently identify this person
+                            </div>
+                            <div><span class="font-bold">Best guess:</span> ${data.label}</div>
+                            <div><span class="font-bold">Confidence:</span> ${(data.confidence * 100).toFixed(1)}%</div>
+                            <div class="text-yellow-600">⚠️ This person may not be in our database</div>
+                        </div>
+                        <button onclick="location.reload()" class="mt-4 bg-gray-700 text-white px-4 py-2 rounded hover:bg-gray-800">
+                            Try Again
+                        </button>
+                    `;
+                } else if (data.confidence < 0.7) {
+                    result.innerHTML = `
+                        <div class="space-y-2">
+                            <div><span class="font-bold">Prediction:</span> ${data.label}</div>
+                            <div><span class="font-bold">Confidence:</span> ${(data.confidence * 100).toFixed(1)}%</div>
+                            <div class="text-yellow-600">⚠️ Low confidence - person may not be trained</div>
+                        </div>
+                        <button onclick="location.reload()" class="mt-4 bg-gray-700 text-white px-4 py-2 rounded hover:bg-gray-800">
+                            Try Again
+                        </button>
+                    `;
+                } else {
+                    result.innerHTML = `
+                        <div class="space-y-2">
+                            <div><span class="font-bold">Prediction:</span> ${data.label}</div>
+                            <div><span class="font-bold">Confidence:</span> ${(data.confidence * 100).toFixed(1)}%</div>
+                            <div class="text-green-500">✅ Good match</div>
+                        </div>
+                        <button onclick="location.reload()" class="mt-4 bg-gray-700 text-white px-4 py-2 rounded hover:bg-gray-800">
+                            Back
+                        </button>
+                    `;
+                }
+            } else {
+                result.innerHTML = `
+                    <div class="text-red-500">
+                        ❌ Prediction failed: ${data.error || 'Unknown error'}
+                    </div>
+                    <button onclick="location.reload()" class="mt-4 bg-gray-700 text-white px-4 py-2 rounded hover:bg-gray-800">
+                        Try Again
+                    </button>
+                `;
+            }
+        } catch (err) {
+            result.innerHTML = `
+                <div class="text-red-500">
+                    ❌ Network error: ${err.message}
+                </div>
+                <button onclick="location.reload()" class="mt-4 bg-gray-700 text-white px-4 py-2 rounded hover:bg-gray-800">
+                    Try Again
+                </button>
+            `;
+        }
+    };
+
+    // Toggle trained people list
+    let isTrainedListVisible = false;
+    const toggleTrainedBtn = document.getElementById('toggle-trained-btn');
+    const trainedList = document.getElementById('trained-list');
+
+    toggleTrainedBtn.addEventListener('click', async () => {
+      isTrainedListVisible = !isTrainedListVisible;
+      
+      if (isTrainedListVisible) {
+        // Show the list
+        trainedList.classList.remove('hidden');
+        toggleTrainedBtn.textContent = 'Hide Trained People';
+        
+        try {
+          const res = await fetch('/trained_people');
+          const data = await res.json();
+          
+          trainedList.innerHTML = '';
+          document.getElementById('trained-count').textContent = 
+            data.people.length > 0 
+              ? `${data.people.length} people, ${data.people.reduce((acc, p) => acc + p.count, 0)} images` 
+              : '';
+          
+          if (data.people.length === 0) {
+            trainedList.innerHTML = '<p class="text-sm text-gray-500">No people uploaded yet</p>';
+            return;
+          }
+          
+          data.people.forEach(person => {
+            const personDiv = document.createElement('div');
+            personDiv.className = 'mb-4 p-3 bg-gray-50 rounded-lg';
+            
+            const header = document.createElement('div');
+            header.className = 'font-bold mb-2';
+            header.textContent = `${person.name} (${person.count} images)`;
+            personDiv.appendChild(header);
+            
+            const imagesDiv = document.createElement('div');
+            imagesDiv.className = 'grid grid-cols-3 gap-2';
+            
+            person.files.forEach(file => {
+              const imgWrapper = document.createElement('div');
+              imgWrapper.className = 'trained-img-container';
+              
+              const img = document.createElement('img');
+              img.src = `/uploads/${file}`;
+              img.className = 'trained-person-img';
+              img.onerror = () => {
+                  img.src = ''; // Clear broken image
+                  imgWrapper.innerHTML = '<div class="text-sm text-gray-500">Image not found</div>';
+              };
+              
+              imgWrapper.appendChild(img);
+              imagesDiv.appendChild(imgWrapper);
+            });
+            
+            personDiv.appendChild(imagesDiv);
+            trainedList.appendChild(personDiv);
+          });
+        } catch (err) {
+          trainedList.innerHTML = '<p class="text-sm text-red-500">Error loading trained people</p>';
+          console.error(err);
+        }
+      } else {
+        // Hide the list
+        trainedList.classList.add('hidden');
+        toggleTrainedBtn.textContent = 'Show Trained People';
+      }
+    });
+    // Initialize detect dropzone
+    setupDropzone('detect-dropzone', 'detect-image', 'detect-preview');
+
+    // Multi-face detection handler
+    document.getElementById('detect-form').onsubmit = async function(e) {
+        e.preventDefault();
+        const result = document.getElementById('detect-result');
+        const fileInput = document.getElementById('detect-image');
+        const previewImg = document.getElementById('detect-preview');
+        const canvas = document.getElementById('detect-canvas');
+        const container = document.querySelector('.predict-preview-container');
+        const file = fileInput.files[0];
+        
+        if (!file) {
+            result.innerHTML = '<div class="text-red-500">❌ Please select an image first</div>';
+            return;
+        }
+
+        // Clear previous results
+        result.innerHTML = '<div class="animate-pulse">⏳ Detecting and recognizing faces...</div>';
+        canvas.classList.add('hidden');
+
+        // Create a function to handle the drawing after image loads
+        const handleImageLoad = async function() {
+            // Ensure the image fits the container while maintaining aspect ratio
+            previewImg.style.maxHeight = '100%';
+            previewImg.style.maxWidth = '100%';
+            previewImg.style.objectFit = 'contain';
+            
+            // Calculate scaling factors
+            const scaleX = previewImg.width / previewImg.naturalWidth;
+            const scaleY = previewImg.height / previewImg.naturalHeight;
+            
+            // Set up canvas
+            canvas.width = previewImg.width;
+            canvas.height = previewImg.height;
+            canvas.classList.remove('hidden');
+            const ctx = canvas.getContext('2d');
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            
+            const formData = new FormData();
+            formData.append('image', file);
+
+            try {
+                const res = await fetch('/detect_faces', { 
+                    method: 'POST', 
+                    body: formData 
+                });
+                
+                const data = await res.json();
+                
+                if (!res.ok) {
+                    throw new Error(data.error || 'Detection failed');
+                }
+
+                if (data.status === 'success') {
+                    let resultHTML = `<div class="font-bold">Found ${data.count} faces:</div>`;
+                    
+                    data.faces.forEach((face) => {
+                        const color = face.label === 'Unknown' ? 'red' : 
+                                    face.confidence > 0.7 ? 'green' : 'orange';
+                        
+                        // Scale coordinates to fit displayed image
+                        const x1 = face.box.x1 * scaleX;
+                        const y1 = face.box.y1 * scaleY;
+                        const x2 = face.box.x2 * scaleX;
+                        const y2 = face.box.y2 * scaleY;
+                        
+                        // Draw bounding box
+                        ctx.strokeStyle = color;
+                        ctx.lineWidth = 2;
+                        ctx.strokeRect(x1, y1, x2 - x1, y2 - y1);
+                        
+                        // Draw label
+                        const label = `${face.label} (${(face.confidence*100).toFixed(1)}%)`;
+                        ctx.fillStyle = color;
+                        ctx.font = '12px Arial';
+                        const textWidth = ctx.measureText(label).width;
+                        
+                        // Label background
+                        ctx.fillRect(x1 - 2, y1 - 20, textWidth + 4, 20);
+                        
+                        // Label text
+                        ctx.fillStyle = 'white';
+                        ctx.fillText(label, x1, y1 - 5);
+                        
+                        // Add to results list
+                        resultHTML += `
+                            <div class="flex items-center gap-2 mt-1">
+                                <div class="w-3 h-3 rounded-full" style="background-color:${color}"></div>
+                                <div>${label}</div>
+                            </div>
+                        `;
+                    });
+                    
+                    result.innerHTML = resultHTML;
+                }
+            } catch (err) {
+                result.innerHTML = `
+                    <div class="text-red-500">
+                        ❌ ${err.message}
+                    </div>
+                    <button onclick="location.reload()" class="mt-2 bg-gray-700 text-white px-3 py-1 rounded hover:bg-gray-800">
+                        Try Again
+                    </button>
+                `;
+            }
+        };
+
+        // Set up the image load handler
+        previewImg.onload = handleImageLoad;
+        previewImg.src = URL.createObjectURL(file);
+        previewImg.classList.remove('hidden');
+    };
+</script>
+</body>
+</html>
